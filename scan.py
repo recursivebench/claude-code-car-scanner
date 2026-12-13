@@ -5,10 +5,11 @@
     uv run scan.py check [--port P]              the cable, the plug, and who answers (quick)
     uv run scan.py scan [--profile ID] [--port P]   the full read and the seven-job scorecard
     uv run scan.py scorecard runs/<run>          print a saved run's scorecard again
+    uv run scan.py app [--profile ID]            the same read on screens in your browser
 
-No car? Add --simulate generic11 | generic29 | fit to check or scan (and --sim-plug loose|half to
-see the loose-plug message). Everything sent to the adapter passes car_scanner/guard.py, which
-refuses anything that writes to the car. AGENTS.md is the runbook.
+No car? Add --simulate generic11 | generic29 | fit to check, scan or app (and --sim-plug
+loose|half to see the loose-plug message). Everything sent to the adapter passes
+car_scanner/guard.py, which refuses anything that writes to the car. AGENTS.md is the runbook.
 """
 
 from __future__ import annotations
@@ -54,16 +55,21 @@ def _profile(args: argparse.Namespace) -> profiles.Profile | None:
     return None
 
 
+def _simulator(args: argparse.Namespace, pace: float = 0.0) -> simulator.FakeElm:
+    return simulator.FakeElm(
+        args.simulate,
+        simulator.STN if args.sim_adapter == "stn" else simulator.ELM,
+        engine_running=args.sim_engine_running,
+        stored_code=args.sim_code.upper(),
+        plug=args.sim_plug,
+        pace=pace,
+    )
+
+
 def _link(args: argparse.Namespace) -> tuple[ElmLink, str, int]:
     """The guarded link: to the simulator, or to the real cable."""
     if args.simulate:
-        sim = simulator.FakeElm(
-            args.simulate,
-            simulator.STN if args.sim_adapter == "stn" else simulator.ELM,
-            engine_running=args.sim_engine_running,
-            stored_code=args.sim_code.upper(),
-            plug=args.sim_plug,
-        )
+        sim = _simulator(args)
         return ElmLink(sim, clock=sim.clock, sleep=sim.sleep), "simulated", 115200
     port = args.port
     if not port:
@@ -93,13 +99,6 @@ def _scanner(args: argparse.Namespace, phases: tuple[str, ...], kind: str) -> Sc
     )
     base = RUNS / "simulated" if args.simulate else RUNS
     person = simulator.SimPerson(True) if args.simulate else ConsolePerson()
-    intro = []
-    if args.simulate:
-        intro.append(f"SIMULATED car: {simulator.CARS[args.simulate].description}. No car.")
-    intro.append(
-        "Car profile: "
-        + (f"{profile.name} ({profile.id})" if profile else "none (the generic scan)")
-    )
     return Scanner(
         link,
         make_run_dir(base, kind),
@@ -108,8 +107,19 @@ def _scanner(args: argparse.Namespace, phases: tuple[str, ...], kind: str) -> Sc
         person,
         print,
         show_vin=args.show_vin,
-        intro=tuple(intro),
+        intro=_intro(args, profile),
     )
+
+
+def _intro(args: argparse.Namespace, profile: profiles.Profile | None) -> tuple[str, ...]:
+    intro = []
+    if args.simulate:
+        intro.append(f"SIMULATED car: {simulator.CARS[args.simulate].description}. No car.")
+    intro.append(
+        "Car profile: "
+        + (f"{profile.name} ({profile.id})" if profile else "none (the generic scan)")
+    )
+    return tuple(intro)
 
 
 def cmd_ports(_args: argparse.Namespace) -> None:
@@ -174,6 +184,33 @@ def cmd_scorecard(args: argparse.Namespace) -> None:
     print(scorecard.text(scorecard.rows(run), simulated=sim))
 
 
+def cmd_app(args: argparse.Namespace) -> None:
+    """The read on screens in the browser (127.0.0.1 only)."""
+    from car_scanner import app, events
+
+    profile = _profile(args)
+    sim = None
+    if args.simulate:
+        sim = _simulator(args, pace=1.0)  # the screens move at a real car's speed
+        link, port, baud = ElmLink(sim, clock=sim.clock, sleep=sim.sleep), "simulated", 115200
+    else:
+        link, port, baud = _link(args)
+    hub = events.Hub(events.initial_state(args.simulate or "", profile.name if profile else ""))
+    options = Options(
+        phases=app.APP_PHASES,
+        sweep_seconds=args.sweep_seconds
+        if args.sweep_seconds is not None
+        else (30.0 if args.simulate else 120.0),
+        simulated=args.simulate or "",
+        port_name=port,
+        baud=baud,
+    )
+    person = app.AppPerson(hub, sim.rev if sim is not None else None)
+    base = RUNS / "simulated" if args.simulate else RUNS
+    session = app.Session(hub, link, options, profile, base, person, _intro(args, profile))
+    app.run_app(session, args.http_port, not args.no_browser)
+
+
 def main(argv: list[str] | None = None) -> None:
     """Command-line entry point."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
@@ -197,6 +234,17 @@ def main(argv: list[str] | None = None) -> None:
         help="offer to clear the engine codes once (needs CLEAR typed by the person at the car)",
     )
     p.set_defaults(fn=cmd_scan)
+    p = sub.add_parser("app", help="the same read-only scan, on screens in your browser")
+    _add_link_options(p)
+    p.add_argument(
+        "--sweep-seconds",
+        type=float,
+        default=None,
+        help="time for the manufacturer-identifier sweep (profile only; default 120, 30 simulated)",
+    )
+    p.add_argument("--http-port", type=int, default=8765, help="the page's port (default 8765)")
+    p.add_argument("--no-browser", action="store_true", help="do not open a browser")
+    p.set_defaults(fn=cmd_app)
     p = sub.add_parser("scorecard", help="print a saved run's scorecard")
     p.add_argument("run", help="a run folder, e.g. runs/scan_20261212_150000")
     p.set_defaults(fn=cmd_scorecard)

@@ -12,10 +12,14 @@ Phases, in order (each one is wrapped so a failure is recorded and the run goes 
                its part numbers and codes; with a car profile also the profile's other computers
     live       the standard live values the car says it supports; with a profile, the
                time-boxed sweep for manufacturer identifiers (never the airbag computer)
+    rev        the app only: a guided step with the car parked and the engine running; the
+               person presses the gas pedal a few times and engine speed is read (01 0C)
     clear      only with --offer-clear: OBD mode 04 once, after the read is saved, with the
                engine off and the person at the car typing CLEAR
 
-Every byte goes through `ElmLink._write` and the guard. After the last phase the scorecard
+Every byte goes through `ElmLink._write` and the guard. The app (app.py) passes an `emit`
+callback and gets progress events: the run state (VIN masked) after each phase, the listen's bus
+tiles and engine-speed readings. After the last phase the scorecard
 (scorecard.py) is computed from what was recorded, and everything is saved to the run folder:
 run.json and scorecard.txt, with the VIN masked.
 """
@@ -33,7 +37,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from car_scanner import decode as dec
-from car_scanner import live, plug, privacy, scorecard
+from car_scanner import events, live, plug, privacy, scorecard
 from car_scanner import route as rt
 from car_scanner.dbc import Database, load_dbc
 from car_scanner.elm import ElmLink
@@ -46,6 +50,12 @@ PHASES = ("connect", "codes", "computers", "live", "clear")
 IDENT_READ = (0xF187, 0xF181, 0xF188, 0xF189, 0xF191, 0xF194, 0xF195, 0xF197)
 LISTEN_SECONDS = 3.0
 CLEAR_TEXT = "Clear the engine computer's codes? Only with your say-so."
+REV_SECONDS = 10.0
+REV_TEXT = (
+    "Start the engine and leave it in Park (or neutral) with the parking brake on. Press "
+    "Continue, then press the gas pedal briefly two or three times. The car stays parked."
+)
+REV_RISE_RPM = 500.0  # a pedal press shows as at least this much above idle
 
 
 class Person(Protocol):
@@ -53,6 +63,13 @@ class Person(Protocol):
 
     def confirm_clear(self, text: str) -> bool:
         """The person's own yes to clearing codes; anything else is a no."""
+
+
+class StepPerson(Protocol):
+    """A person who can do a guided step (the app's): `ready` is True when they are set."""
+
+    def ready(self, text: str) -> bool:
+        """Show the step's instructions; True when the person pressed Continue."""
 
 
 class ConsolePerson:
@@ -102,6 +119,7 @@ class RunState:
     computers: list[dict[str, Any]] = field(default_factory=list)
     live: dict[str, Any] = field(default_factory=dict)
     sweep: dict[str, Any] = field(default_factory=dict)
+    rev: dict[str, Any] = field(default_factory=dict)
     clear: dict[str, Any] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
 
@@ -126,6 +144,7 @@ class Scanner:
         echo: Where progress lines go.
         show_vin: Print the full VIN on the screen (never saved).
         intro: Lines printed at the start of the connect phase, after any plug diagnosis.
+        emit: Optional progress callback (kind, data) for the app; see `events.py`.
     """
 
     def __init__(
@@ -138,8 +157,10 @@ class Scanner:
         echo: Callable[[str], None] = print,
         show_vin: bool = False,
         intro: tuple[str, ...] = (),
+        emit: Callable[[str, Any], None] | None = None,
     ) -> None:
         self.link = link
+        self._emit_cb = emit
         self.out = out_dir
         self.opt = options
         self.profile = profile
@@ -170,6 +191,15 @@ class Scanner:
         else:
             self._echo(text)
 
+    def emit(self, kind: str, data: Any) -> None:
+        """Send one progress event to the app, when there is one."""
+        if self._emit_cb is not None:
+            self._emit_cb(kind, data)
+
+    def _publish(self) -> None:
+        if self._emit_cb is not None:
+            self._emit_cb("run", self.run_json())
+
     # -- running --------------------------------------------------------------------------------
 
     def run(self) -> RunState:
@@ -179,6 +209,7 @@ class Scanner:
             "codes": self.phase_codes,
             "computers": self.phase_computers,
             "live": self.phase_live,
+            "rev": self.phase_rev,
             "clear": self.phase_clear,
         }
         try:
@@ -194,12 +225,15 @@ class Scanner:
     def _run_phase(self, name: str, fn: Callable[[], None]) -> None:
         started = self.link.now()
         record: dict[str, Any] = {"status": "ok"}
+        self.emit("phase", {"name": name, "status": "running"})
         try:
             fn()
         except NoAnswer:
             record["status"] = "stopped: the car did not answer"
             record["seconds"] = round(self.link.now() - started, 1)
             self.state.phases[name] = record
+            self.emit("phase", {"name": name, "status": record["status"]})
+            self._publish()
             raise
         except KeyboardInterrupt:
             record["status"] = "stopped (Ctrl-C)"
@@ -213,6 +247,8 @@ class Scanner:
             self._recover()
         record["seconds"] = round(self.link.now() - started, 1)
         self.state.phases[name] = record
+        self.emit("phase", {"name": name, "status": record["status"]})
+        self._publish()
 
     def run_json(self) -> dict[str, Any]:
         """The run state as saved: JSON-ready, VIN-shaped text masked."""
@@ -381,15 +417,23 @@ class Scanner:
         """A short, silent listen to the car's own traffic on 11-bit and 29-bit CAN."""
         heard: dict[str, int] = {}
         total = 0
+        names = {cid: m.name for cid, m in self.db.messages.items()} if self.db else {}
+        tracker = events.BusTracker(names)
+        self.emit("listen", {"state": "on", "seconds": self.opt.listen_seconds})
         self.link.command("ATCSM1")  # silent monitoring: never acknowledge a frame
         for protocol in (6, 7):
             self.link.command(f"ATSP{protocol}")
             self.link.command("ATAR")
+            tracker.reset_window(self.link.now())
 
-            def on_line(_t: float, raw: str) -> None:
+            def on_line(t: float, raw: str) -> None:
                 frame = parse_frame_line(raw)
                 if frame is not None and not frame.error:
                     heard[frame.id_text] = heard.get(frame.id_text, 0) + 1
+                    if self._emit_cb is not None:
+                        tracker.add(t, frame)
+                        if tracker.due(t):
+                            self.emit("bus", tracker.snapshot(t))
 
             before = sum(heard.values())
             stats = self.link.monitor("ATMA", self.opt.listen_seconds / 2, on_line)
@@ -400,6 +444,9 @@ class Scanner:
             }
         self.state.listen["frames"] = total
         self.state.listen["ids"] = len(heard)
+        if self._emit_cb is not None:
+            self.emit("bus", tracker.snapshot(self.link.now()))
+        self.emit("listen", {"state": "end"})
         known: list[str] = []
         if self.db is not None:
             for cid_text in heard:
@@ -709,6 +756,7 @@ class Scanner:
         lv = self.state.live
         self.say("Reading the standard live values.")
         rpm = self._rpm()
+        self.emit("rpm", {"value": rpm, "t": round(self.link.now(), 2)})
         lv["engine_running"] = bool(rpm)
         lv["rpm"] = rpm
         lv["standard"] = self._standard_snapshot()
@@ -848,6 +896,54 @@ class Scanner:
         rec["seconds"] = round(self.link.now() - start, 1)
         rec["alive_after"] = bool(self.request("3E00", timeout=1.0)["answers"]) or c.learned
         return rec
+
+    # -- phase: the rev step (the app's guided step; the car stays parked) ----------------------
+
+    def phase_rev(self) -> None:
+        """Engine speed while the person presses the gas pedal a few times, car parked."""
+        rev = self.state.rev
+        rev.update(ran=False, note="", samples=0, idle=None, peak=None, rose=False)
+        ready = getattr(self.person, "ready", None)
+        if ready is None:
+            rev["note"] = "not run: the rev step needs the app (a person at the screen)"
+            return
+        if self.engine is None:
+            rev["note"] = "not run: no engine computer answered"
+            return
+        self.emit("step", {"name": "rev", "stage": "prompt", "text": REV_TEXT})
+        if not ready(REV_TEXT):
+            rev["note"] = "skipped by the person at the car"
+            self.emit("step", {"name": "rev", "stage": "skipped"})
+            return
+        self.emit("step", {"name": "rev", "stage": "running", "seconds": REV_SECONDS})
+        self.say("Reading engine speed while the gas pedal is pressed (the car stays parked).")
+        self._obd_setup()
+        seen: list[float] = []
+        end = self.link.now() + REV_SECONDS
+        while self.link.now() < end:
+            rec = self.request("010C", timeout=0.5, retries=0)
+            for ans in rec["answers"]:
+                data = ans["payload"]
+                if ans["positive"] and len(data) >= 4 and data[1] == 0x0C:
+                    value = (data[2] * 256 + data[3]) / 4
+                    seen.append(value)
+                    self.emit("rpm", {"value": value, "t": round(self.link.now(), 2)})
+                    break
+            self.link.sleep(0.08)
+        rev.update(ran=True, samples=len(seen))
+        running = [v for v in seen if v > 0]
+        if not running:
+            rev["note"] = "the engine was not running (engine speed 0 or no answer)"
+        else:
+            idle, peak = min(running), max(running)
+            rev.update(idle=round(idle), peak=round(peak), rose=peak - idle >= REV_RISE_RPM)
+            rev["note"] = (
+                f"engine speed followed the pedal: idle about {idle:.0f} rpm, peak {peak:.0f} rpm"
+                if rev["rose"]
+                else f"engine speed stayed near {idle:.0f} rpm: the pedal was not pressed"
+            )
+        self.say("  " + rev["note"])
+        self.emit("step", {"name": "rev", "stage": "done", "note": rev["note"]})
 
     # -- phase: clear codes ----------------------------------------------------------------------
 

@@ -25,11 +25,16 @@ goes unanswered, as in the video before the plug was pushed in).
 
 The engine computer can hold one stored code (`stored_code`) and erases it, its freeze frame
 and its readiness on OBD mode 04, but only with the engine off.
+
+For the app: `rev()` starts the engine and blips it three times (the guided rev step, car
+parked), and `pace` makes virtual time also pass on the wall clock, so screens update at the
+speed a real car would give them.
 """
 
 from __future__ import annotations
 
 import math
+import time
 from dataclasses import dataclass, field
 
 from car_scanner.dbc import REPO, Database, Signal, load_dbc, motorola_position
@@ -126,10 +131,17 @@ class FakeCar:
     stored_code: str = ""  # one stored engine code, e.g. P0456 ('' for none)
     cleared: bool = False  # OBD mode 04 was accepted: readiness is reset
     engine_t0: float = 0.0
+    rev_t0: float | None = None  # when the simulated person started pressing the gas pedal
 
     def rpm(self, t: float) -> float:
-        """Engine speed: 0 off, about 750 at idle."""
-        return 750.0 + 15.0 * math.sin(t * 3.1) if self.engine_running else 0.0
+        """Engine speed: 0 off, about 750 at idle, three blips after `rev_t0`."""
+        if not self.engine_running:
+            return 0.0
+        speed = 750.0 + 15.0 * math.sin(t * 3.1)
+        if self.rev_t0 is not None:
+            for at, peak in ((1.5, 2400.0), (4.2, 3100.0), (6.9, 2000.0)):
+                speed += peak * math.exp(-(((t - self.rev_t0 - at) / 0.5) ** 2))
+        return speed
 
     def values(self, t: float) -> dict[str, float]:
         """Signal values by DBC name at time t (parked: wheels still, in P)."""
@@ -457,6 +469,7 @@ class FakeElm:
         engine_running: Start with the engine running.
         stored_code: One stored engine code, e.g. "P0456" ("" for a car with no codes).
         plug: "seated", "loose" or "half" (see the module docstring).
+        pace: Wall-clock seconds per virtual second (0: as fast as possible, the default).
     """
 
     def __init__(
@@ -466,6 +479,7 @@ class FakeElm:
         engine_running: bool = False,
         stored_code: str = "",
         plug: str = "seated",
+        pace: float = 0.0,
     ) -> None:
         if car not in CARS:
             raise ValueError(f"car is one of {', '.join(CARS)}, not {car!r}")
@@ -477,6 +491,8 @@ class FakeElm:
         self.car = FakeCar(engine_running=engine_running, stored_code=stored_code)
         self.db = load_dbc(FIT_DBC) if self.model.uses_dbc else None
         self.t = 0.0
+        self.pace = pace
+        self._behind = 0.0
         self.baudrate = 115200
         self._pending_baud: int | None = None
         self._inbuf = b""
@@ -488,6 +504,11 @@ class FakeElm:
 
     def _advance(self, seconds: float) -> None:
         self.t += seconds
+        if self.pace > 0:
+            self._behind += seconds * self.pace
+            if self._behind >= 0.02:
+                time.sleep(self._behind)
+                self._behind = 0.0
 
     def clock(self) -> float:
         """Virtual seconds."""
@@ -502,6 +523,11 @@ class FakeElm:
         if running and not self.car.engine_running:
             self.car.engine_t0 = self.t
         self.car.engine_running = running
+
+    def rev(self) -> None:
+        """The simulated person starts the engine (car parked) and presses the gas pedal."""
+        self.set_engine(True)
+        self.car.rev_t0 = self.t
 
     # adapter state ------------------------------------------------------------------------
 
@@ -801,9 +827,16 @@ class FakeElm:
 class SimPerson:
     """The simulated person at the car: confirms a clear only when told to."""
 
-    def __init__(self, confirm: bool = True) -> None:
+    def __init__(self, confirm: bool = True, sim: FakeElm | None = None) -> None:
         self.confirm = confirm
+        self.sim = sim
         self.asked: list[str] = []
+
+    def ready(self, text: str) -> bool:
+        """The rev step: start the engine and press the pedal, when there is a car to do it."""
+        if self.sim is not None:
+            self.sim.rev()
+        return self.sim is not None
 
     def confirm_clear(self, text: str) -> bool:
         """Record the question and give the preset answer."""

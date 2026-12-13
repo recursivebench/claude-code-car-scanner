@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Car scanner</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app" class="app">
+  <header class="top">
+    <div class="brand"><span class="brand-mark"></span><span>CAR <b>SCANNER</b></span></div>
+    <nav class="rail" id="rail">
+      <button data-go="connect"><i>1</i>Connect</button>
+      <button data-go="listen"><i>2</i>Listen</button>
+      <button data-go="rev"><i>3</i>Rev</button>
+      <button data-go="computers"><i>4</i>Computers</button>
+      <button data-go="selftests"><i>5</i>Self-tests</button>
+      <button data-go="live"><i>6</i>Live data</button>
+      <button data-go="scorecard"><i>7</i>Scorecard</button>
+    </nav>
+    <div class="top-right">
+      <span class="chip volt" id="volt-chip" hidden><span class="chip-label">Battery</span><b id="volt-text">--</b></span>
+      <span class="badge-sim" id="sim-badge" hidden>SIMULATED CAR</span>
+    </div>
+  </header>
+
+  <main id="screens">
+    <!-- 1. Connect -->
+    <section class="screen" data-screen="connect">
+      <div class="connect">
+        <div class="plug-box" id="plug-box" hidden>
+          <div class="plug-head" id="plug-head"></div>
+          <div class="plug-detail" id="plug-detail"></div>
+        </div>
+        <h1 class="hero-title" id="hero">Plug in. Key on. Let's see what this car can say.</h1>
+        <div class="stat-row">
+          <div class="stat" id="c-adapter"><div class="stat-label">Adapter</div><div class="stat-value" data-v>Waiting</div><div class="stat-note" data-n>&nbsp;</div></div>
+          <div class="stat" id="c-battery"><div class="stat-label">Battery at the port</div><div class="stat-value num" data-v>--</div><div class="meter"><span data-m></span></div><div class="stat-note" data-n>&nbsp;</div></div>
+          <div class="stat" id="c-protocol"><div class="stat-label">Car's language</div><div class="stat-value" data-v>--</div><div class="stat-note" data-n>&nbsp;</div></div>
+          <div class="stat" id="c-computers"><div class="stat-label">Computers answered</div><div class="stat-value num" data-v>--</div><div class="stat-note" data-n>&nbsp;</div></div>
+        </div>
+        <div class="start-wrap">
+          <button class="btn-primary" id="start-btn">Start the scan</button>
+          <div class="hint" id="start-hint"><kbd>Space</kbd> starts. Read-only: nothing is ever written to the car.</div>
+        </div>
+        <div class="profile-line" id="profile-line"></div>
+      </div>
+    </section>
+
+    <!-- 2. Listen -->
+    <section class="screen" data-screen="listen">
+      <div class="listen-head">
+        <div class="big-metric">
+          <div class="big-num num" id="fps">0</div>
+          <div class="big-unit">messages per second</div>
+        </div>
+        <div class="listen-meta">
+          <div class="meta-line"><span class="meta-k">Sources</span><b class="num" id="ids-count">0</b></div>
+          <div class="meta-line"><span class="meta-k">Frames heard</span><b class="num" id="frames-count">0</b></div>
+          <div class="meta-line"><span class="meta-k">Named by the profile</span><b id="known-count">--</b></div>
+          <div class="progress"><span id="listen-bar"></span></div>
+        </div>
+        <div class="verdict-box" id="verdict-box" hidden></div>
+      </div>
+      <div class="tiles" id="tiles"></div>
+      <div class="empty" id="listen-empty" hidden>
+        <div class="empty-ring"></div>
+        <div class="empty-title" id="empty-title">Listening...</div>
+        <div class="empty-sub" id="empty-sub">Silent monitoring: the adapter only listens and never answers the car.</div>
+      </div>
+    </section>
+
+    <!-- 3. Rev (the guided step: car parked) -->
+    <section class="screen" data-screen="rev">
+      <div class="guided rev">
+        <div class="g-left">
+          <div class="g-step">Guided step: rev the engine, car parked</div>
+          <div class="g-instr" id="g-instr">Waiting for the connect step to finish.</div>
+          <div class="g-buttons" id="g-buttons" hidden>
+            <button class="btn-primary" id="g-go">Continue</button>
+            <button class="btn-secondary" id="g-skip">Skip</button>
+          </div>
+          <div class="g-hint" id="g-hint"><kbd>Space</kbd> continue &nbsp; <kbd>S</kbd> skip</div>
+          <div class="g-result" id="g-result" hidden></div>
+        </div>
+        <div class="g-right dial-panel">
+          <div class="inst rpm big" id="rev-dial"></div>
+          <div class="spark-wrap"><svg class="spark" id="rev-spark" viewBox="0 0 300 60" preserveAspectRatio="none"></svg></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Computers -->
+    <section class="screen" data-screen="computers">
+      <div class="sec-head">
+        <h2>The car's computers</h2>
+        <div class="sec-sub" id="mod-count">Not asked yet.</div>
+        <span class="chip" id="vin-chip" hidden><span class="chip-label">VIN</span><b id="vin-text"></b></span>
+      </div>
+      <div class="needs-box" id="computers-needs" hidden></div>
+      <div class="cards" id="cards"></div>
+    </section>
+
+    <!-- 5. Self-tests -->
+    <section class="screen" data-screen="selftests">
+      <div class="sec-head">
+        <h2>The car grades itself</h2>
+        <div class="sec-sub" id="grades-sub">The engine computer's own test results, with its limits.</div>
+      </div>
+      <div class="grades">
+        <div class="g-col">
+          <div class="mil" id="mil"><span class="mil-dot"></span><span id="mil-text">Check-engine light: --</span></div>
+          <div class="codes-row" id="codes-row"></div>
+          <h3>Readiness monitors</h3>
+          <div class="rows" id="readiness"></div>
+        </div>
+        <div class="g-col wide">
+          <h3>Self-test results <span class="muted" id="tests-count"></span></h3>
+          <div class="tests" id="tests"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. Live data -->
+    <section class="screen" data-screen="live">
+      <div class="sec-head">
+        <h2>Live data</h2>
+        <div class="sec-sub" id="live-sub">Not read yet.</div>
+      </div>
+      <div class="live-wrap">
+        <div class="live-col">
+          <div class="inst rpm small" id="live-dial"></div>
+          <h3>Standard values <span class="muted" id="live-std-count"></span></h3>
+          <div class="std-grid" id="live-std"></div>
+        </div>
+        <div class="live-col">
+          <h3>Manufacturer identifiers: which ones answer? <span class="muted" id="live-budget"></span></h3>
+          <div class="needs-box" id="live-needs" hidden></div>
+          <div class="sweep" id="live-sweep"></div>
+          <div class="found" id="live-found"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7. Scorecard -->
+    <section class="screen" data-screen="scorecard">
+      <div class="score">
+        <div class="score-head">
+          <h2 id="score-q">Can Claude Code actually be a scanner tool?</h2>
+          <div class="score-line" id="score-line"></div>
+        </div>
+        <div class="score-rows" id="score-rows"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="bottom">
+    <span class="pulse-dot" id="busy-dot"></span>
+    <span class="status" id="status">Ready.</span>
+    <span class="conn" id="conn"></span>
+  </footer>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
