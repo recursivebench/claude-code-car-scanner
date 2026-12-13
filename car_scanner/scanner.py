@@ -447,8 +447,9 @@ class Scanner:
             self.state.obd["engine_reply"] = self.engine.reply
             self.state.obd["engine_request"] = self.engine.request
             self.say(
-                f"{len(found)} computer{'s' if len(found) != 1 else ''} answered; the engine "
-                f"computer replies from {self.engine.reply} (unit {self.engine.unit})."
+                f"{len(found)} computer{'s' if len(found) != 1 else ''} answered the standard "
+                f"broadcast; the engine computer replies from {self.engine.reply} "
+                f"(unit {self.engine.unit})."
             )
 
     def _diagnose(self) -> None:
@@ -1040,9 +1041,10 @@ def _probe_answer(rec: dict[str, Any]) -> dict[str, Any]:
     return {"kind": "silent", "statuses": rec["statuses"]}
 
 
-def make_run_dir(base: Path) -> Path:
-    """Create runs/<timestamp>/ (or under `base`); a second run in the same second gets -2."""
-    stamp = f"scan_{datetime.now():%Y%m%d_%H%M%S}"
+def make_run_dir(base: Path, kind: str = "scan") -> Path:
+    """Create runs/<kind>_<timestamp>/ (or under `base`); a second one in the same second gets
+    -2."""
+    stamp = f"{kind}_{datetime.now():%Y%m%d_%H%M%S}"
     for n in range(1, 100):
         out = base / (stamp if n == 1 else f"{stamp}-{n}")
         try:

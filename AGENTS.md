@@ -68,7 +68,9 @@ Commands: `ports`, `profiles`, `check`, `scan`, `scorecard`. Add `--simulate gen
 
 Commands work in a macOS or Linux shell and in Windows PowerShell unless marked.
 
-1. **Tools.** `git --version` and `uv --version` must both print a version. Install uv if
+1. **Where you are, then tools.** If you cloned this repo into a temporary folder, clone it again
+   into the human's home folder (see "Where the repo lives" above) and work there.
+   `git --version` and `uv --version` must both print a version. Install uv if
    missing: macOS/Linux `curl -LsSf https://astral.sh/uv/install.sh | sh` (then a new shell, or
    `export PATH="$HOME/.local/bin:$PATH"`); Windows PowerShell
    `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"` (then a
@@ -78,7 +80,8 @@ Commands work in a macOS or Linux shell and in Windows PowerShell unless marked.
 3. **Dry run on the simulator.** Each takes a few seconds; every value is invented.
    - `uv run scan.py scan --simulate generic11`: first lines `SIMULATED car: a generic car
      answering on 11-bit CAN ...` and `Car profile: none (the generic scan)`, a line
-     `2 computers answered; the engine computer replies from 7E8 (unit 0).`, the scorecard, and
+     `2 computers answered the standard broadcast; the engine computer replies from 7E8 (unit 0).`,
+     the scorecard, and
      the line `Result: 2 yes, 1 partly, 1 no, 1 not tested, 2 need a car profile (of 7).`
    - `uv run scan.py scan --simulate fit --profile honda_fit_2015_2020`: `The car answers
      standard questions on 18DB33F1 (functional 29-bit) ...`, `the engine computer replies from
@@ -87,7 +90,10 @@ Commands work in a macOS or Linux shell and in Windows PowerShell unless marked.
    - `uv run scan.py check --simulate generic11 --sim-plug loose`: the **first** line is
      `PLUG: The plug is probably not fully seated: push it in firmly and try again.` and the
      command exits with code 2. That is the message the human will see if it happens at the car.
-   Each run leaves a folder under `runs/simulated/`; harmless and gitignored.
+   Each run leaves a folder under `runs/simulated/`; harmless and gitignored. The simulator's
+   clock is virtual, so "120 s in all" for the Fit's sweep passes in about a second. In the Fit's
+   scorecard, row 4 counts the profile's five other computers; the progress line before it counts
+   only the one computer that answered the standard broadcast.
 4. **HUMAN: the car and the cable.** Ask, one question at a time if needed:
    - Do they have a USB OBD-II cable and are they at the car with this laptop now? If not, stop
      here and tell them: the tests and the simulated cars work; the rest needs the cable in the

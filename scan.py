@@ -80,7 +80,7 @@ def _link(args: argparse.Namespace) -> tuple[ElmLink, str, int]:
     return ElmLink(ser), port, baud
 
 
-def _scanner(args: argparse.Namespace, phases: tuple[str, ...]) -> Scanner:
+def _scanner(args: argparse.Namespace, phases: tuple[str, ...], kind: str) -> Scanner:
     profile = _profile(args)
     link, port, baud = _link(args)
     options = Options(
@@ -103,7 +103,7 @@ def _scanner(args: argparse.Namespace, phases: tuple[str, ...]) -> Scanner:
     )
     return Scanner(
         link,
-        make_run_dir(base),
+        make_run_dir(base, kind),
         options,
         profile,
         person,
@@ -134,9 +134,9 @@ def cmd_profiles(_args: argparse.Namespace) -> None:
 
 def cmd_check(args: argparse.Namespace) -> None:
     """The connect phase alone: cable, plug, voltage, who answers."""
-    scan = _scanner(args, ("connect",))
+    scan = _scanner(args, ("connect",), "check")
     state = scan.run()
-    print()
+    print(f"\nSaved {scan.out.relative_to(REPO)}/ (run.json; VIN masked).")
     if state.plug:
         print("Result: " + state.plug["headline"] + ".")
         sys.exit(2 if state.plug["plug"] else 1)
@@ -154,7 +154,7 @@ def cmd_check(args: argparse.Namespace) -> None:
 
 def cmd_scan(args: argparse.Namespace) -> None:
     """The full read and the scorecard."""
-    scan = _scanner(args, ("connect", "codes", "computers", "live", "probes", "clear"))
+    scan = _scanner(args, ("connect", "codes", "computers", "live", "probes", "clear"), "scan")
     scan.run()
     run = scan.run_json()
     print()
