@@ -87,7 +87,6 @@ def _scanner(args: argparse.Namespace, phases: tuple[str, ...], kind: str) -> Sc
         phases=phases,
         sweep_seconds=getattr(args, "sweep_seconds", 0.0),
         offer_clear=getattr(args, "offer_clear", False),
-        command_probes=getattr(args, "command_probes", False),
         simulated=args.simulate or "",
         port_name=port,
         baud=baud,
@@ -154,7 +153,7 @@ def cmd_check(args: argparse.Namespace) -> None:
 
 def cmd_scan(args: argparse.Namespace) -> None:
     """The full read and the scorecard."""
-    scan = _scanner(args, ("connect", "codes", "computers", "live", "probes", "clear"), "scan")
+    scan = _scanner(args, ("connect", "codes", "computers", "live", "clear"), "scan")
     scan.run()
     run = scan.run_json()
     print()
@@ -196,11 +195,6 @@ def main(argv: list[str] | None = None) -> None:
         "--offer-clear",
         action="store_true",
         help="offer to clear the engine codes once (needs CLEAR typed by the person at the car)",
-    )
-    p.add_argument(
-        "--command-probes",
-        action="store_true",
-        help="ask whether computers have a control service (profile and guard list only)",
     )
     p.set_defaults(fn=cmd_scan)
     p = sub.add_parser("scorecard", help="print a saved run's scorecard")

@@ -36,22 +36,6 @@ TITLES = (
     "Clear codes",
     "Make the car do something (output tests, resets, calibrations)",
 )
-# What a refusal code means for "would this computer take a command?", in plain words.
-NRC_PLAIN = {
-    "serviceNotSupported": "has no such service here",
-    "serviceNotSupportedInActiveSession": "has it, but only in a special workshop session",
-    "securityAccessDenied": "has it, locked behind a security key",
-    "requestOutOfRange": "has the service; refused this harmless identifier, as expected",
-    "subFunctionNotSupported": "has the service, not this part of it",
-    "subFunctionNotSupportedInActiveSession": "has it, but only in a special workshop session",
-    "requestSequenceError": "has the service; nothing to report because nothing was started",
-    "incorrectMessageLengthOrInvalidFormat": "has the service; wants a different message format",
-    "conditionsNotCorrect": "has the service; says the conditions are not right",
-    "busyRepeatRequest": "was busy",
-}
-# Probe answers that do not show a control service: no refusal at all, "no such service", and
-# "busy" (ISO 14229-1 7.5.2 checks busy before it checks whether the service exists).
-NO_SERVICE_SHOWN = (None, "serviceNotSupported", "busyRepeatRequest")
 
 
 @dataclass(frozen=True)
@@ -397,29 +381,8 @@ def _refusals(run: dict[str, Any]) -> dict[str, int]:
     return out
 
 
-def probe_meaning(answer: dict[str, Any]) -> str:
-    """What one probe answer means, in plain words."""
-    if answer.get("kind") == "positive":
-        return "answered yes (nothing was under our control, so nothing changed)"
-    if answer.get("kind") == "nrc":
-        return NRC_PLAIN.get(answer.get("name", ""), f"refused ({answer.get('name')})")
-    return "no answer"
-
-
-def probe_lines(probes: dict[str, Any]) -> list[str]:
-    """One line per computer: what it said to each probe."""
-    words = {"2FF18100": "output control", "31030000": "routines"}
-    lines = []
-    for r in probes.get("results") or []:
-        said = "; ".join(
-            f"{words.get(req, req)}: {probe_meaning(a)}" for req, a in r["answers"].items()
-        )
-        lines.append(f"{r['name']}: {said or 'no answer'}")
-    return lines
-
-
 def row_commands(run: dict[str, Any]) -> tuple[str, str, tuple[str, ...]]:
-    """Row 7: always 'no' once the car was asked; the evidence is the computers' own answers."""
+    """Row 7: always 'no' once the car was asked: this scanner never sends a command."""
     if not _ran(run, "codes"):
         return "not tested", "The car's computers were not asked.", ()
     text = "This scanner never sends a command, by design."
@@ -436,20 +399,6 @@ def row_commands(run: dict[str, Any]) -> tuple[str, str, tuple[str, ...]]:
         if session:
             said.append(f"'workshop session only' {_plural(session, 'time')}")
         detail.append(f"Plain reads got {' and '.join(said)}: those doors exist, and stay shut.")
-    probes = run.get("probes") or {}
-    results = probes.get("results") or [] if probes.get("enabled") else []
-    if results:
-        have = [
-            r
-            for r in results
-            if any(
-                a.get("kind") == "positive" or a.get("name") not in NO_SERVICE_SHOWN
-                for a in r.get("answers", {}).values()
-            )
-        ]
-        text += f" {len(have)} of {_plural(len(results), 'computer')} say they have a control "
-        text += "service."
-        detail += probe_lines(probes)
     text += " Output tests and resets are the dealer tool's job."
     return "no", text, tuple(detail)
 

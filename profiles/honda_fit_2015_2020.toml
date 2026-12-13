@@ -80,7 +80,7 @@ sweep = [
     { first = "F100", last = "F1FF", why = "identification block (ISO 14229-1 Annex C)" },
 ]
 
-# Never swept and never probed: the scanner refuses that for any airbags computer.
+# Never swept: the scanner refuses that for any airbags computer.
 [[computer]]
 role = "airbags"
 name = "airbags (SRS)"

@@ -12,7 +12,6 @@ Phases, in order (each one is wrapped so a failure is recorded and the run goes 
                its part numbers and codes; with a car profile also the profile's other computers
     live       the standard live values the car says it supports; with a profile, the
                time-boxed sweep for manufacturer identifiers (never the airbag computer)
-    probes     only with --command-probes and a profile whose computers the guard lists
     clear      only with --offer-clear: OBD mode 04 once, after the read is saved, with the
                engine off and the person at the car typing CLEAR
 
@@ -34,14 +33,14 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from car_scanner import decode as dec
-from car_scanner import guard, live, plug, privacy, scorecard
+from car_scanner import live, plug, privacy, scorecard
 from car_scanner import route as rt
 from car_scanner.dbc import Database, load_dbc
 from car_scanner.elm import ElmLink
 from car_scanner.frames import parse_frame_line, parse_response
 from car_scanner.profiles import NEVER_SWEPT, Computer, Profile
 
-PHASES = ("connect", "codes", "computers", "live", "probes", "clear")
+PHASES = ("connect", "codes", "computers", "live", "clear")
 # Standard identification identifiers asked of every computer (ISO 14229-1 Annex C). The VIN
 # (F190) and the serial number (F18C) are left out on purpose.
 IDENT_READ = (0xF187, 0xF181, 0xF188, 0xF189, 0xF191, 0xF194, 0xF195, 0xF197)
@@ -81,7 +80,6 @@ class Options:
     listen_seconds: float = LISTEN_SECONDS
     sweep_seconds: float = live.SWEEP_SECONDS
     offer_clear: bool = False
-    command_probes: bool = False
     simulated: str = ""  # the simulated car's name, "" for a real car
     port_name: str = ""
     baud: int = 0
@@ -104,7 +102,6 @@ class RunState:
     computers: list[dict[str, Any]] = field(default_factory=list)
     live: dict[str, Any] = field(default_factory=dict)
     sweep: dict[str, Any] = field(default_factory=dict)
-    probes: dict[str, Any] = field(default_factory=dict)
     clear: dict[str, Any] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
 
@@ -182,7 +179,6 @@ class Scanner:
             "codes": self.phase_codes,
             "computers": self.phase_computers,
             "live": self.phase_live,
-            "probes": self.phase_probes,
             "clear": self.phase_clear,
         }
         try:
@@ -329,13 +325,13 @@ class Scanner:
         a["volts"], a["volts_text"] = volts, volts_text
         self.say(f"Adapter: {a['ATI'] or '(no answer)'}; battery at the plug: {volts_text or '?'}")
         self.link.command("ATSP0")
-        probe = self.request("0100", timeout=6.0)
-        a["auto_detect"] = probe["statuses"]
+        first = self.request("0100", timeout=6.0)
+        a["auto_detect"] = first["statuses"]
         dpn = self.link.command("ATDPN")
         a["protocol"] = " ".join(self.link.command("ATDP"))
         a["protocol_number"] = " ".join(dpn)
         self._hint = rt.from_dpn(dpn)
-        seen = rt.from_answers(probe["answers"], self._hint)
+        seen = rt.from_answers(first["answers"], self._hint)
         tried: dict[str, bool] = {}
         if seen is not None:
             tried[seen.label] = True
@@ -853,43 +849,6 @@ class Scanner:
         rec["alive_after"] = bool(self.request("3E00", timeout=1.0)["answers"]) or c.learned
         return rec
 
-    # -- phase: command-row probes (off unless --command-probes) --------------------------------
-
-    def phase_probes(self) -> None:
-        """Ask each allowed computer the two probe requests and record the answers."""
-        probes = self.state.probes
-        probes.update(enabled=bool(self.opt.command_probes), results=[], note="")
-        if not self.opt.command_probes:
-            probes["note"] = "not run: the command-row probes are off (no --command-probes)"
-            return
-        if self.profile is None:
-            probes["note"] = "not run: the probes need a car profile"
-            return
-        if self._rpm() != 0:
-            probes["note"] = "not run: only with the engine confirmed off"
-            self.say("  probes " + probes["note"])
-            return
-        present = {c["address"] for c in self.state.computers if c["present"]}
-        self.say("Asking whether each computer has a control service (nothing is commanded).")
-        for c in self.profile.others:
-            if c.role in NEVER_SWEPT or c.learned or c.request not in present:
-                continue
-            if c.request[2:] not in guard.PROBE_HEADERS:
-                continue  # the guard would refuse it anyway: only the listed addresses
-            entry: dict[str, Any] = {"address": c.request, "name": c.name, "answers": {}}
-            for cmd in rt.physical_setup(
-                c.request, c.reply, self.route.kbit if self.route else 500
-            ):
-                self.link.command(cmd)
-            for payload in guard.COMMAND_PROBES:
-                line = "".join(f"{b:02X}" for b in payload)
-                rec = self.request(line, timeout=1.5, retries=0)
-                entry["answers"][line] = _probe_answer(rec)
-                self.link.sleep(0.2)
-            probes["results"].append(entry)
-        if not probes["results"]:
-            probes["note"] = "no computer of this car is on the guard's probe list"
-
     # -- phase: clear codes ----------------------------------------------------------------------
 
     def _clear_snapshot(self) -> dict[str, Any] | None:
@@ -1030,15 +989,6 @@ def erase_list(before: dict[str, Any]) -> list[str]:
         + ", and the other computers' codes (this request only goes to the emissions computers).",
         "Clearing a code does not fix what set it.",
     ]
-
-
-def _probe_answer(rec: dict[str, Any]) -> dict[str, Any]:
-    for a in rec["answers"]:
-        if a["positive"]:
-            return {"kind": "positive"}
-        if a["nrc"] is not None:
-            return {"kind": "nrc", "nrc": f"{a['nrc']:02X}", "name": a["nrc_name"]}
-    return {"kind": "silent", "statuses": rec["statuses"]}
 
 
 def make_run_dir(base: Path, kind: str = "scan") -> Path:

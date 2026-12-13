@@ -14,21 +14,15 @@ Two kinds of line reach the adapter:
 
 `check_outgoing` is called by `ElmLink._write`, the only function that writes to the port.
 
-Two narrow exceptions exist, both off unless the caller passes a `Grants` that turns them on, and
-both matched as exact bytes on an exact request address (the adapter's `ATSH` header) on the
-right kind of CAN (the adapter's `ATSP` protocol and, for 29-bit, its `ATCP` priority byte). The
-link tracks all three; a reset forgets them, so a granted request needs them set again first:
+One narrow exception exists, off unless the caller passes a `Grants` that turns it on, and
+matched as exact bytes on an exact request address (the adapter's `ATSH` header) on the right
+kind of CAN (the adapter's `ATSP` protocol). The link tracks both; a reset forgets them, so the
+granted request needs them set again first:
 
 * `Grants.clear_codes`: OBD mode 04, exactly the one byte ``04``, only with the header ``7DF``
   (the standard OBD broadcast address) on an 11-bit CAN protocol (6 or 8). The link hands this
   grant out for one write only, after the person at the car confirmed it (see
   `ElmLink.grant_clear_once`).
-* `Grants.command_probes`: the two requests in `COMMAND_PROBES`, only to the computers in
-  `PROBE_HEADERS` (never the airbag computer, never a broadcast address), on a 29-bit CAN
-  protocol (7 or 9) with the priority byte 18. They ask whether a computer has a control service
-  at all, in a form that cannot start, stop or change anything. The addresses are one car's (the
-  2015-20 Honda Fit, see profiles/honda_fit_2015_2020.toml); on any other car no probe can go
-  out.
 
 Why the protocol matters: the adapter builds the CAN ID from the header and the protocol. The
 same ``ATSH 7DF`` on a 29-bit protocol, or ``ATSH DA28F1`` on an 11-bit one, would put the
@@ -37,7 +31,8 @@ protocol is known (set with ``ATSP``, not found by auto-detect) and is the kind 
 belongs to.
 
 UDS 14 (clear), every non-default session, security access, writes, resets, mode 08 and every
-other form of 2F and 31 stay refused whatever the grants are.
+form of 2F (IO control) and 31 (routines) stay refused whatever the grants are: this scanner
+never sends a command, and never asks a computer whether it would accept one.
 """
 
 from __future__ import annotations
@@ -122,36 +117,20 @@ FORBIDDEN_NAMES: dict[int, str] = {
 
 ALLOWED_DTC_SUBFUNCTIONS = (0x01, 0x02, 0x0A)  # count, by status mask, all supported
 
-# -- the two narrow exceptions (see the module docstring) ----------------------------------------
+# -- the one narrow exception (see the module docstring) ----------------------------------------
 
 CLEAR_CODES_REQUEST = (0x04,)
 CLEAR_CODES_HEADER = "7DF"
 # ELM327 protocol numbers (ATSP): 6 = CAN 11-bit 500 kbit, 7 = 29-bit 500, 8 = 11-bit 250,
 # 9 = 29-bit 250. A grant's address only means what it was written for on its own kind.
 ELEVEN_BIT_PROTOCOLS = (6, 8)
-TWENTY_NINE_BIT_PROTOCOLS = (7, 9)
-PROBE_PRIORITY = "18"
-
-# Exact request bytes -> what they ask. ISO 14229-1:2013: Table E.1 and 12.2.1 (returnControlToECU
-# gets a positive answer "even if the dataIdentifier is currently not under tester control", and
-# F181 is an identification text, not an input or output); 13.2.1.4 and Table 383
-# (requestRoutineResults returns results only; a routine never started answers 0x24); Table F.1
-# (routine identifiers 0x0000-0x00FF are reserved, so no routine has the number 0x0000).
-COMMAND_PROBES: dict[tuple[int, ...], str] = {
-    (0x2F, 0xF1, 0x81, 0x00): "IO control: return control to the ECU, for the software-ID text",
-    (0x31, 0x03, 0x00, 0x00): "routine control: request results of reserved routine 0000",
-}
-# Request headers (ATSH, 29-bit physical) the probes may go to: engine, VSA, EPS, gauge, gateway.
-# The airbag computer (DA53F1) is deliberately absent, and so is every broadcast address.
-PROBE_HEADERS = ("DA10F1", "DA28F1", "DA30F1", "DA60F1", "DAEFF1")
 
 
 @dataclass(frozen=True)
 class Grants:
-    """Exceptions to the read-only list that the caller turned on. All off by default."""
+    """Exceptions to the read-only list that the caller turned on. Off by default."""
 
     clear_codes: bool = False
-    command_probes: bool = False
 
 
 NO_GRANTS = Grants()
@@ -185,7 +164,6 @@ def _granted(
     grants: Grants,
     header: str | None,
     protocol: int | None,
-    priority: str | None,
 ) -> Verdict | None:
     """The verdict for a request that only a grant can allow; None when no grant covers it."""
     key = tuple(payload)
@@ -197,16 +175,6 @@ def _granted(
                 False, "bus", "clear codes only goes to 7DF on 11-bit CAN set with ATSP 6 or 8"
             )
         return Verdict(True, "clear", "OBD clear codes, confirmed by the person at the car")
-    if key in COMMAND_PROBES and grants.command_probes:
-        if header not in PROBE_HEADERS:
-            return Verdict(
-                False, "bus", f"command probes never go to {header or 'an unknown address'}"
-            )
-        if protocol not in TWENTY_NINE_BIT_PROTOCOLS or priority != PROBE_PRIORITY:
-            return Verdict(
-                False, "bus", "command probes only go out on 29-bit CAN set with ATSP and ATCP18"
-            )
-        return Verdict(True, "probe", COMMAND_PROBES[key])
     return None
 
 
@@ -215,7 +183,6 @@ def check_bus_request(
     grants: Grants = NO_GRANTS,
     header: str | None = None,
     protocol: int | None = None,
-    priority: str | None = None,
 ) -> Verdict:
     """Decide whether a request payload (service byte first) may be sent.
 
@@ -224,7 +191,6 @@ def check_bus_request(
         grants: The exceptions that are turned on (none by default).
         header: The adapter's current request header (ATSH), None when not known.
         protocol: The protocol set with ATSP (6 to 9 for CAN), None when not known or auto.
-        priority: The 29-bit priority byte set with ATCP, None when not known.
 
     Returns:
         A Verdict; `allowed` is False for anything that is neither on the read allow-list nor
@@ -232,7 +198,7 @@ def check_bus_request(
     """
     if not payload:
         return Verdict(False, "bus", "empty request")
-    granted = _granted(payload, grants, header, protocol, priority)
+    granted = _granted(payload, grants, header, protocol)
     if granted is not None:
         return granted
     sid, args = payload[0], payload[1:]
@@ -265,7 +231,6 @@ def check_line(
     grants: Grants = NO_GRANTS,
     header: str | None = None,
     protocol: int | None = None,
-    priority: str | None = None,
 ) -> Verdict:
     """Classify one command line (without the trailing carriage return).
 
@@ -274,7 +239,6 @@ def check_line(
         grants: The exceptions that are turned on (none by default).
         header: The adapter's current request header, None when not known.
         protocol: The protocol set with ATSP, None when not known or auto.
-        priority: The 29-bit priority byte set with ATCP, None when not known.
 
     Returns:
         A Verdict saying whether it may be sent.
@@ -295,7 +259,7 @@ def check_line(
     payload = _hex_bytes(body)
     if payload is None:
         return Verdict(False, "bus", f"not hex bytes: {line!r}")
-    return check_bus_request(payload, grants, header, protocol, priority)
+    return check_bus_request(payload, grants, header, protocol)
 
 
 def check_outgoing(
@@ -305,7 +269,6 @@ def check_outgoing(
     grants: Grants = NO_GRANTS,
     header: str | None = None,
     protocol: int | None = None,
-    priority: str | None = None,
 ) -> Verdict:
     """Check the exact bytes about to be written to the adapter.
 
@@ -319,7 +282,6 @@ def check_outgoing(
         grants: The exceptions that are turned on (none by default).
         header: The adapter's current request header, None when not known.
         protocol: The protocol set with ATSP, None when not known or auto.
-        priority: The 29-bit priority byte set with ATCP, None when not known.
 
     Returns:
         A Verdict.
@@ -336,8 +298,8 @@ def check_outgoing(
         line = data[:-1].decode("ascii")
     except UnicodeDecodeError:
         return Verdict(False, "framing", "non-ASCII bytes")
-    verdict = check_line(line, grants, header, protocol, priority)
-    if verdict.kind in ("bus", "clear", "probe") and not auto_format:
+    verdict = check_line(line, grants, header, protocol)
+    if verdict.kind in ("bus", "clear") and not auto_format:
         return Verdict(False, "bus", "bus requests are refused while CAN auto-formatting is off")
     return verdict
 
@@ -375,16 +337,6 @@ def protocol_after(line: str, current: int | None) -> int | None:
     return current
 
 
-def priority_after(line: str, current: str | None) -> str | None:
-    """The 29-bit priority byte after sending `line`: set by ATCP, unknown after a reset."""
-    text = _normalise(line)
-    if re.fullmatch(r"ATCP[0-9A-F]{2}", text):
-        return text[4:]
-    if text in ("ATZ", "ATWS", "ATD"):
-        return None
-    return current
-
-
 def require_allowed(
     data: bytes,
     previous_line: str | None = None,
@@ -392,10 +344,9 @@ def require_allowed(
     grants: Grants = NO_GRANTS,
     header: str | None = None,
     protocol: int | None = None,
-    priority: str | None = None,
 ) -> Verdict:
     """Raise ReadOnlyViolation unless `check_outgoing` allows the bytes; return the verdict."""
-    verdict = check_outgoing(data, previous_line, auto_format, grants, header, protocol, priority)
+    verdict = check_outgoing(data, previous_line, auto_format, grants, header, protocol)
     if not verdict.allowed:
         raise ReadOnlyViolation(
             f"Refusing to send {data!r}: {verdict.reason}. Nothing was sent to the car."

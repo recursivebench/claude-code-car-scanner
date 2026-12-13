@@ -368,13 +368,6 @@ _FAULTS: dict[str, bytes | int] = {
     "gauge": 0x7F,
     "gateway": 0x11,
 }
-# The fake computers' answers to the two command-row probes (guard.COMMAND_PROBES).
-_PROBE_NRC: dict[str, dict[int, int | None]] = {
-    "brakes": {0x2F: 0x11, 0x31: 0x11},
-    "steering": {0x2F: 0x33, 0x31: 0x31},
-    "gauge": {0x2F: 0x31, 0x31: 0x24},
-    "gateway": {0x2F: 0x11, 0x31: None},
-}
 
 
 def _blob(size: int, seed: int, moving: dict[int, int] | None = None) -> bytes:
@@ -429,9 +422,6 @@ def uds_answer(kind: str, req: bytes, car: FakeCar | None = None, t: float = 0.0
     if table is None:
         return None
     sid, args = req[0], req[1:]
-    if sid in (0x2F, 0x31) and kind in _PROBE_NRC:
-        nrc = _PROBE_NRC[kind][sid]
-        return None if nrc is None else bytes([0x7F, sid, nrc])
     if sid == 0x3E:
         return b"\x7f\x3e\x11" if kind == "steering" else b"\x7e\x00"
     if sid == 0x10:

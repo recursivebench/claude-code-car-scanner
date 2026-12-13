@@ -37,7 +37,7 @@ ROLES = (
     "climate",
     "other",
 )
-NEVER_SWEPT = ("airbags",)  # never swept for live values and never probed, whatever a profile says
+NEVER_SWEPT = ("airbags",)  # never swept for live values, whatever a profile says
 FUNCTIONAL = ("7DF", "18DB33F1")  # broadcast addresses: never a computer's own address
 
 

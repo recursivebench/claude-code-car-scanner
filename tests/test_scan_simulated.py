@@ -29,9 +29,7 @@ def _scan(
     adapter = kwargs.pop("adapter", simulator.STN)
     tmp_path.mkdir(parents=True, exist_ok=True)
     sim = simulator.FakeElm(car, adapter, **sim_args)
-    link = ElmLink(
-        sim, clock=sim.clock, sleep=sim.sleep, command_probes=kwargs.get("command_probes", False)
-    )
+    link = ElmLink(sim, clock=sim.clock, sleep=sim.sleep)
     opts = Options(simulated=car, port_name="sim", sweep_seconds=30.0, **kwargs)
     out = lines if lines is not None else []
     scan = Scanner(link, tmp_path, opts, profile, simulator.SimPerson(confirm), out.append)
@@ -45,14 +43,13 @@ def _verdicts(run: dict[str, Any]) -> list[str]:
 
 def _every_line_passed_the_guard(sim: simulator.FakeElm) -> None:
     """Replay what the simulator received through a fresh guard state: all allowed."""
-    header = protocol = priority = None
+    header = protocol = None
     for line in sim.sent_lines:
-        verdict = guard.check_line(line, guard.NO_GRANTS, header, protocol, priority)
+        verdict = guard.check_line(line, guard.NO_GRANTS, header, protocol)
         if not verdict.allowed:
             assert verdict.kind == "clear" or line.replace(" ", "") == "04", line
         header = guard.header_after(line, header)
         protocol = guard.protocol_after(line, protocol)
-        priority = guard.priority_after(line, priority)
 
 
 # -- the two scorecards the README shows ------------------------------------------------------
@@ -183,20 +180,6 @@ def test_clear_codes_needs_the_read_saved_first(tmp_path: Path) -> None:
     _, run, sim = _scan(tmp_path, "generic11", offer_clear=True, phases=phases)
     assert run["clear"]["result"] == "refused" and "not saved" in run["clear"]["reason"]
     assert "04" not in sim.sent_lines
-
-
-# -- probes: only with the flag, the profile and the guard's list --------------------------------
-
-
-def test_probes_go_only_to_the_guards_listed_computers(tmp_path: Path) -> None:
-    _, run, sim = _scan(tmp_path, "fit", FIT, command_probes=True)
-    sent_to = {r["address"] for r in run["probes"]["results"]}
-    assert sent_to == {"18DA28F1", "18DA30F1", "18DA60F1", "18DAEFF1"}
-    assert "18DA53F1" not in sent_to  # never the airbags
-    row = scorecard.rows(run)[6]
-    assert row.verdict == "no" and "say they have a control service" in row.evidence
-    _, run, sim = _scan(tmp_path / "generic", "generic11", TEST11, command_probes=True)
-    assert run["probes"]["results"] == [] and not any(x.startswith("2F") for x in sim.sent_lines)
 
 
 # -- privacy -------------------------------------------------------------------------------------

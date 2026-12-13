@@ -3,8 +3,7 @@
 `ElmLink._write` is the only place in the scanner that writes to the adapter, and it calls
 `guard.require_allowed` on the exact bytes first. Everything else (commands, monitor mode) goes
 through it. The link keeps track of what the guard needs to know about the adapter's state:
-CAN auto-formatting, the request header (ATSH), the protocol (ATSP) and the 29-bit priority
-byte (ATCP).
+CAN auto-formatting, the request header (ATSH) and the protocol (ATSP).
 """
 
 from __future__ import annotations
@@ -59,8 +58,6 @@ class ElmLink:
         sleep: Sleep function matching `clock`.
         transcript: Optional text file; every byte sent and line received is logged with time.
             It holds raw answers (the VIN among them), so the scanner only opens one on request.
-        command_probes: Let the two command-row probe requests through (guard.COMMAND_PROBES);
-            off unless the run was started with the flag for them.
     """
 
     def __init__(
@@ -69,7 +66,6 @@ class ElmLink:
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
         transcript: TextIO | None = None,
-        command_probes: bool = False,
     ) -> None:
         self._port = port
         self.clock = clock
@@ -79,8 +75,6 @@ class ElmLink:
         self._auto_format = True
         self._header: str | None = None
         self._protocol: int | None = None
-        self._priority: str | None = None
-        self._command_probes = command_probes
         self._clear_grants = 0
         self.clears_sent = 0
         self.t0 = clock()
@@ -89,7 +83,7 @@ class ElmLink:
 
     def _write(self, data: bytes) -> None:
         """Write bytes to the adapter after the guard allows them. The only write path."""
-        grants = guard.Grants(self._clear_grants > 0, self._command_probes)
+        grants = guard.Grants(self._clear_grants > 0)
         verdict = guard.require_allowed(
             data,
             self._last_line,
@@ -97,7 +91,6 @@ class ElmLink:
             grants,
             self._header,
             self._protocol,
-            self._priority,
         )
         if verdict.kind == "clear":
             self._clear_grants -= 1  # the grant is spent before the byte leaves
@@ -110,7 +103,6 @@ class ElmLink:
             self._auto_format = guard.auto_format_after(line, self._auto_format)
             self._header = guard.header_after(line, self._header)
             self._protocol = guard.protocol_after(line, self._protocol)
-            self._priority = guard.priority_after(line, self._priority)
 
     def grant_clear_once(self) -> bool:
         """Allow exactly one OBD mode 04 write on this link, ever. False when already used.
