@@ -1,0 +1,8 @@
+# Your scans. run.json holds what your car reported (VIN masked): never commit or share.
+runs/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.venv/
+*.log
+.DS_Store
