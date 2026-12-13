@@ -6,7 +6,8 @@ bottom from the repo root and run every check. Do everything yourself except the
 **HUMAN**; for those, ask, wait for the answer, and go on.
 
 **Done means:**
-1. The tests pass and the three simulated runs in step 3 print what step 3 says. No car needed.
+1. The tests pass, the three simulated runs in step 3 print what step 3 says, and the app comes
+   up on the simulator for the generic car and the Fit (step 3b). No car needed.
 2. At the car, with the human's go: `uv run scan.py check` reported where the car answers, and
    `uv run scan.py scan` printed a scorecard from the real car (steps 4 to 9).
 3. You told the human what it found in plain words, including what it does not prove (step 11),
@@ -25,8 +26,10 @@ data only) adds the make-specific parts: the other computers' addresses, where l
 the tire-light computer, a signal file. Without one, those rows say "needs a car profile".
 Every byte goes through `car_scanner/guard.py`, which refuses anything that writes to the car.
 
-Commands: `ports`, `profiles`, `check`, `scan`, `scorecard`. Add `--simulate generic11`,
-`generic29` or `fit` to `check` or `scan` for a simulated car (no cable needed).
+Commands: `ports`, `profiles`, `check`, `scan`, `scorecard`, and `app`: the same read-only scan
+on screens in the browser (Connect, Listen, Rev, Computers, Self-tests, Live data, Scorecard),
+served on 127.0.0.1 only. Add `--simulate generic11`, `generic29` or `fit` to `check`, `scan` or
+`app` for a simulated car (no cable needed).
 
 ## Rules you must keep
 
@@ -56,9 +59,13 @@ Commands: `ports`, `profiles`, `check`, `scan`, `scorecard`. Add `--simulate gen
 - **The VIN stays private.** Never pass `--show-vin` unless the human asks to see it on their
   screen; never paste a VIN into the chat, an issue or a commit. Never commit or share `runs/`
   (gitignored; keep it so).
-- **Commands return on their own.** `check` takes about 15 s, `scan` about a minute (about three
-  with a profile: the sweep for live values is 120 s, `--sweep-seconds` changes it). Ctrl-C stops
-  either cleanly. A key at ON with the engine off drains the battery: keep sessions short.
+- **Commands return on their own**, except `app`, which serves its page until Ctrl-C. `check`
+  takes about 15 s, `scan` about a minute (about three with a profile: the sweep for live values
+  is 120 s, `--sweep-seconds` changes it). Ctrl-C stops any of them cleanly. A key at ON with the
+  engine off drains the battery: keep sessions short.
+- **The app stays on this computer.** It binds 127.0.0.1 and has no option to do otherwise; never
+  expose it (no tunnel, no port forwarding, no proxy). It never clears codes: that stays in the
+  human's terminal (step 10).
 - If a check fails, read the output and use the table at the end before changing anything.
 - **Where the repo lives.** Clone it into the human's home folder (`~/claude-code-car-scanner`;
   on Windows `$HOME\claude-code-car-scanner`), not a temporary folder: they may run commands from
@@ -75,8 +82,9 @@ Commands work in a macOS or Linux shell and in Windows PowerShell unless marked.
    `export PATH="$HOME/.local/bin:$PATH"`); Windows PowerShell
    `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"` (then a
    new PowerShell window). uv brings its own Python 3.11 or newer.
-2. **Tests.** `uv run pytest -q` must end with `89 passed`. The first run downloads python-obd,
-   pyserial, pytest and ruff. No car or cable is involved.
+2. **Tests.** `uv run pytest -q` must end with `92 passed`. The first run downloads python-obd,
+   pyserial, pytest and ruff. No car or cable is involved (one test opens a local socket on
+   127.0.0.1).
 3. **Dry run on the simulator.** Each takes a few seconds; every value is invented.
    - `uv run scan.py scan --simulate generic11`: first lines `SIMULATED car: a generic car
      answering on 11-bit CAN ...` and `Car profile: none (the generic scan)`, a line
@@ -94,6 +102,23 @@ Commands work in a macOS or Linux shell and in Windows PowerShell unless marked.
    clock is virtual, so "120 s in all" for the Fit's sweep passes in about a second. In the Fit's
    scorecard, row 4 counts the profile's five other computers; the progress line before it counts
    only the one computer that answered the standard broadcast.
+
+   **3b. The app on the simulator.** `uv run scan.py app --simulate generic11` prints
+   `Car scanner app: http://127.0.0.1:8765/` and opens it in the browser (another free port from
+   8765 up if that one is busy; `--no-browser` skips opening it). The simulated car runs at a real
+   car's speed, so the screens move. On the page: **Start the scan** (or Space); the Listen screen
+   fills with tiles; the Rev step waits with **Continue** and **Skip** (the simulated engine then
+   revs three times and the dial follows); the run ends on the Scorecard with
+   `Result: 2 yes, 1 partly, 1 no, 1 not tested, 2 need a car profile (of 7)`, about 25 s after
+   Start. Ctrl-C in the terminal stops it. Then the same with
+   `uv run scan.py app --simulate fit --profile honda_fit_2015_2020`: the Listen tiles carry the
+   profile's message names, the Computers screen shows six computers (the brakes one holds
+   C0077-78), and the Scorecard ends `2 yes, 3 partly, 1 no, 1 not tested (of 7)` after about a
+   minute (its sweep is 30 s when simulated). With `--sim-plug half` the Connect screen shows the
+   loose-plug message first. If you cannot look at a browser yourself, drive it from the terminal
+   (`curl -X POST http://127.0.0.1:8765/api/start`, `curl -X POST http://127.0.0.1:8765/api/advance`
+   at the Rev step, `curl http://127.0.0.1:8765/api/state` for what the page shows) and ask the
+   human to look at it.
 4. **HUMAN: the car and the cable.** Ask, one question at a time if needed:
    - Do they have a USB OBD-II cable and are they at the car with this laptop now? If not, stop
      here and tell them: the tests and the simulated cars work; the rest needs the cable in the
@@ -133,7 +158,9 @@ Commands work in a macOS or Linux shell and in Windows PowerShell unless marked.
 8. **The scan, with the human's go.** Say what it does (about a minute, or three with a profile;
    reads only) and wait for go. Then `uv run scan.py scan` (plus `--profile <id>` and `--port`
    as needed). It prints its progress, the scorecard with details under each row, and the run
-   folder. Read the whole scorecard before you summarise it.
+   folder. Read the whole scorecard before you summarise it. If the human would rather watch it
+   on screens, `uv run scan.py app` (same options) runs the same read in the browser; its Rev
+   step needs the engine running (step 9's rules), and Skip is the answer when it is not.
 9. **HUMAN, optional: engine running.** Live values mean more with the engine running. Only if
    the car is outdoors or in a wide-open space, parked, parking brake on. Ask whether they want
    to; on yes, wait until they say it is running, then (with their go) `scan` again. Then ask
@@ -180,12 +207,14 @@ data: never change Python code to make a profile work.
 ## Map
 
 - `scan.py`: the commands.
-- `car_scanner/guard.py`: the read-only allow-list and its two locked exceptions.
+- `car_scanner/guard.py`: the read-only allow-list and its one locked exception (the clear).
 - `car_scanner/elm.py`: the adapter link; `_write` is the only write path.
 - `car_scanner/route.py`: learns where the car answers and each computer's address.
 - `car_scanner/scanner.py`: the scan's phases; `scorecard.py`: the seven rows; `plug.py`: the
   loose-plug check; `live.py`: standard values; `privacy.py`: the VIN mask.
 - `car_scanner/profiles.py` and `profiles/`: car profiles; `dbc/`: the Fit's signal file
   (opendbc, MIT).
+- `car_scanner/app.py`, `events.py` and `static/`: the on-screen app (127.0.0.1 only; what the
+  page gets is scrubbed: VIN last four, no device path).
 - `car_scanner/simulator.py`: the simulated adapter and cars.
-- `tests/`: no car, no network.
+- `tests/`: no car, no network (one local socket on 127.0.0.1).

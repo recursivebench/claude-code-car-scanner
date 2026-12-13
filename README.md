@@ -2,6 +2,8 @@
 Clone <repo URL> and follow its AGENTS.md to set up a read-only car scanner for me.
 ```
 
+Video: <video URL>
+
 # A read-only car scanner for any OBD-II car, built with Claude Code
 
 Companion to the video **Can Claude Code actually be a scanner tool?**
@@ -19,7 +21,7 @@ as a worked example; your agent can write one for your car from public sources.
 
 ```
 laptop ── USB ──> OBD-II cable (ELM327-compatible) ──> OBD-II port under the dash
-scan.py: ports · profiles · check · scan · scorecard           (read-only; car_scanner/guard.py)
+scan.py: ports · profiles · check · scan · scorecard · app     (read-only; car_scanner/guard.py)
 ```
 
 ## Set it up: hand it to your agent
@@ -36,7 +38,9 @@ keep, a check after every step and a table of failures and fixes.
 2. Tests (no car needed): `uv run pytest -q`.
 3. Simulated cars: `uv run scan.py scan --simulate generic11`, then
    `uv run scan.py scan --simulate fit --profile honda_fit_2015_2020`, and the loose plug:
-   `uv run scan.py check --simulate generic11 --sim-plug loose`.
+   `uv run scan.py check --simulate generic11 --sim-plug loose`. The app:
+   `uv run scan.py app --simulate generic11` (or `--simulate fit --profile honda_fit_2015_2020`),
+   then Start in the browser page it opens; Ctrl-C stops it.
 4. At the car, parked, parking brake on: plug the cable in, key to ON (engine off).
 5. `uv run scan.py ports`, then `uv run scan.py check`, then `uv run scan.py scan`
    (add `--profile <id>` if `uv run scan.py profiles` lists your car; `--port COM3` or
@@ -123,6 +127,24 @@ The simulated Fit with its profile ends `Result: 2 yes, 3 partly, 1 no, 1 not te
 The terminal also prints the detail under each row (each code with its meaning, each readiness
 monitor, each computer's part numbers); `runs/<time>/` keeps `run.json` and `scorecard.txt`.
 
+## The app
+
+`uv run scan.py app` runs the same read-only scan on screens in your browser, as in the video:
+Connect, Listen (the car's own traffic, one tile per message, the bytes that change light up),
+Rev (a guided step with the car parked and the engine running: press the gas pedal a few times
+and the rpm dial follows), Computers, Self-tests, Live data and the Scorecard. It is served on
+127.0.0.1 only, so only this computer can open it. The page shows the VIN as its last four
+characters, names the adapter by what it reports rather than by the cable's port, puts the
+loose-plug message first when it applies, and says "needs a car profile" where one is missing.
+It never offers to clear codes (that stays in your own terminal), and the guided steps that need
+the car driven were left out. These screenshots are from the simulated cars:
+
+| | |
+|---|---|
+| ![The Connect screen with the loose-plug message](docs/app-plug.png) | ![The Listen screen on the simulated Fit](docs/app-listen.png) |
+| ![The Rev step with the rpm dial](docs/app-rev.png) | ![The car's computers on the simulated Fit](docs/app-computers.png) |
+| ![The scorecard of the generic simulated car](docs/app-scorecard.png) | ![Live data at half-screen width](docs/app-live-narrow.png) |
+
 ## Car profiles
 
 `profiles/honda_fit_2015_2020.toml` holds everything Fit-specific: the five other computers and
@@ -152,8 +174,10 @@ serial number are never asked. `runs/` is gitignored; keep it that way and don't
 - **Not yet on a real car:** this repo's code. It was reworked from that kit to fit any car: the
   addressing is learned, the Fit-specific parts moved into the profile, the guard now also checks
   the CAN protocol a granted request goes out on, the simulator covers three cars and the two
-  loose-plug cases, and the web app, the guided body steps and the tire drive were left out.
-  It passes its tests and the simulated runs on macOS.
+  loose-plug cases. The web app came back on the new core with the screens that need no moving
+  car (the guided rev step with its dial); the guided body steps, the tire drive and the kit's
+  command probes were left out. It passes its tests, the simulated runs and the app on the
+  simulated cars on macOS (Chrome, at 1366 px and at half-screen width).
 - **Not tested at all:** any car other than the Fit, cables other than the vLinker FS, Windows and
   Linux with a real cable, 250 kbit CAN cars, diesels (the readiness list is the petrol one). If
   it works or fails on your car, an issue with the scorecard (no VIN, no `runs/` files) helps.
