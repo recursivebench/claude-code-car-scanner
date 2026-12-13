@@ -1,0 +1,111 @@
+# Honda Fit, third generation (GK), 2015 to 2020. The worked example from the video.
+# Every field is explained in _template.toml; how to write one for another car: README.md here.
+
+id = "honda_fit_2015_2020"
+name = "Honda Fit, third generation (GK), 2015-2020"
+years = [2015, 2020]
+tested = "on one 2016 Fit EX (US), December 2026, with a Vgate vLinker FS USB cable"
+notes = """
+What the 2016 Fit EX did in the video, so you know what to expect from yours:
+- It answers the standard OBD questions only on 29-bit CAN (functional 18DB33F1). Every 11-bit
+  question (7DF) came back NO DATA, while the car's own traffic was on 11-bit. The scanner finds
+  this by itself; nothing in this file sets it.
+- Its engine computer answered as unit 0E (reply 18DAF10E), not the 10 that opendbc and many
+  tools list for Honda. The scanner learns the engine's address from that reply.
+- 4 of the 5 other computers below answered; the brake computer (VSA) held C0077-78 and U3006-16.
+- Clear codes was not possible: the guard only lets a clear go to 7DF on 11-bit CAN, and this car
+  does not answer there. That is deliberate (see AGENTS.md).
+- 2018-20 cars with Honda Sensing also have a camera/radar computer (29-bit target B0); a 2016 EX
+  has none, so it is not listed.
+"""
+sources = [
+    "Computer addresses: comma.ai opendbc, opendbc/car/honda/fingerprints.py and values.py (extra_ecus), commit 7ee5b97 (MIT)",
+    "Signal definitions: comma.ai opendbc Honda generator files, commit 7ee5b97, subset in dbc/ (MIT, dbc/OPENDBC_LICENSE)",
+    "Where Honda keeps live values on other Hondas: github.com/Caldis/fl5-can-signals (2023 Civic Type R); romraider.com forum (2006-11 Civic Si, 22 26 10); crvownersclub.com (CR-V, 22 25 00); torque-bhp.com and odyclub.com forum posts (weakest)",
+    "Tire light: American Honda Job Aid 05074, Understanding Indirect TPMS (December 2016); Honda Service Bulletin 17-005 (2015-17 Fit)",
+]
+
+[dbc]
+file = "dbc/honda_fit_gk_subset.dbc"
+
+# Honda's own identification identifier, logged by opendbc (HONDA_ALT_VERSION_REQUEST).
+[identifiers]
+F112 = "Honda alternate version (opendbc)"
+
+[tire_light]
+computer = "brakes"
+how = "indirect: no sensors in the wheels; the VSA computer compares the four wheel speeds (a soft tire turns a little faster), so its fault codes are where the tire light's reasons are"
+
+[tire_light.codes]
+C0077 = "low tire pressure / TPMS: Honda Service Bulletin 17-005 (2015-17 Fit): the light can come on with VSA code C0077-78 although the tires are at the door-jamb pressures, typically after driving up or down long steady grades; the fix is a VSA software update at a dealer"
+
+[[computer]]
+role = "engine"
+name = "engine computer (PGM-FI)"
+request = "learned"
+sweep_share = 0.5
+gap_s = 0.05
+sweep = [
+    { first = "F400", last = "F4FF", why = "standard OBD values under a second address (ISO 14229-1 Annex C)" },
+    { first = "2600", last = "26FF", why = "engine packets on a 2023 Civic Type R (fl5-can-signals); 22 26 10 on a 2006-11 Civic Si" },
+    { first = "3000", last = "30FF", why = "answering, unnamed, on a 2023 Civic Type R (fl5-can-signals)" },
+    { first = "2500", last = "25FF", why = "22 25 00 on a CR-V (forum)" },
+    { first = "2200", last = "22FF", why = "22 22 01 transmission temperature on an Odyssey (forum)" },
+    { first = "1900", last = "19FF", why = "22 19 24 gas pedal (forum)" },
+    { first = "F100", last = "F1FF", why = "identification block (ISO 14229-1 Annex C)" },
+]
+
+[[computer]]
+role = "brakes"
+name = "brakes/VSA (ABS, stability, tire light)"
+request = "18DA28F1"
+reply = "18DAF128"
+sweep_share = 0.2
+gap_s = 0.05
+sweep = [
+    { first = "4000", last = "41FF", why = "VSA packets on a 2023 Civic Type R (fl5-can-signals)" },
+    { first = "0E00", last = "0EFF", why = "0EEC answering, unnamed, on a 2023 Civic Type R (fl5-can-signals)" },
+    { first = "F100", last = "F1FF", why = "identification block (ISO 14229-1 Annex C)" },
+]
+
+[[computer]]
+role = "steering"
+name = "power steering (EPS)"
+request = "18DA30F1"
+reply = "18DAF130"
+sweep_share = 0.15
+gap_s = 0.05
+sweep = [
+    { first = "4800", last = "48FF", why = "EPS packets on a 2023 Civic Type R (fl5-can-signals)" },
+    { first = "F100", last = "F1FF", why = "identification block (ISO 14229-1 Annex C)" },
+]
+
+# Never swept and never probed: the scanner refuses that for any airbags computer.
+[[computer]]
+role = "airbags"
+name = "airbags (SRS)"
+request = "18DA53F1"
+reply = "18DAF153"
+
+[[computer]]
+role = "gauge"
+name = "gauge cluster"
+request = "18DA60F1"
+reply = "18DAF160"
+sweep_share = 0.1
+gap_s = 0.1
+sweep = [
+    { first = "7000", last = "70FF", why = "gauge packets on a 2023 Civic Type R (fl5-can-signals)" },
+    { first = "F100", last = "F1FF", why = "identification block (ISO 14229-1 Annex C)" },
+]
+
+[[computer]]
+role = "gateway"
+name = "gateway"
+request = "18DAEFF1"
+reply = "18DAF1EF"
+sweep_share = 0.05
+gap_s = 0.1
+sweep = [
+    { first = "F100", last = "F1FF", why = "identification block (ISO 14229-1 Annex C)" },
+]

@@ -1,0 +1,87 @@
+# Template for a car profile. Copy it to profiles/<id>.toml (the id below, lower case) and fill
+# it in from public sources; profiles/README.md says how. Files starting with "_" are not loaded
+# as profiles, but this one must stay valid: the tests load it.
+#
+# What a profile is for: the scanner needs no profile for the standard reads (codes, readiness,
+# self-tests, standard live values, the computers that answer the OBD broadcast). A profile adds
+# the parts each manufacturer chooses: the other computers' addresses, where live values hide,
+# which computer runs the tire light, and the signal file for the car's own traffic.
+#
+# What a profile can never do: make the scanner write to the car. Everything still passes
+# car_scanner/guard.py, which a profile cannot change. Airbag computers are never swept.
+
+# Lower-case letters, digits and _; also the file name. Make, model, generation, years.
+id = "make_model_2015_2020"
+# What the person will recognise.
+name = "Make Model (generation), 2015-2020"
+# First and last model year this profile is meant for.
+years = [2015, 2020]
+# Where and how it was tried, in plain words. "not tested on a real car" until someone has.
+tested = "not tested on a real car"
+# Anything the person should know before scanning: quirks, what was seen, what is missing.
+notes = """
+Written from public sources only; not tried on a car yet.
+"""
+# Where every address and range below came from (repository, file, commit; forum threads).
+sources = [
+    "example: comma.ai opendbc, opendbc/car/<make>/fingerprints.py and values.py, commit <hash>",
+]
+
+# Optional. A DBC file (CAN signal definitions) for the car's own traffic, path from the repo
+# root. Keep a third-party file's licence next to it (see dbc/OPENDBC_LICENSE) and name it in
+# sources. Leave this section out when there is none.
+# [dbc]
+# file = "dbc/<make_model>_subset.dbc"
+
+# Optional. Manufacturer identification identifiers (service 22) to read from every computer,
+# besides the standard F181, F187, F188, F189, F191, F194, F195 and F197. Four hex digits ->
+# what it is. F190 (VIN) and F18C (serial number) are refused: they stay unread.
+[identifiers]
+# F1A0 = "what this maker keeps here"
+
+# Optional. Which computer runs the tire pressure light (by its role below), how, and what its
+# codes mean. Code keys are the first five characters (C0077 matches C0077-78).
+[tire_light]
+computer = "brakes"
+how = "direct (a sensor in each wheel) or indirect (wheel speeds); say which and where you read it"
+
+[tire_light.codes]
+# C0750 = "what the maker's service information says this code means, and the source"
+
+# One [[computer]] block per computer.
+#   role: engine, transmission, brakes, steering, airbags, gauge, gateway, body, climate, other.
+#   name: plain words.
+#   request / reply: its own request and reply IDs. 11-bit: three hex digits (7B0 / 7B8).
+#     29-bit: 18DAxxF1 / 18DAF1xx. Never a broadcast address (7DF, 18DB33F1).
+#     The engine's is "learned": the scanner takes it from the car's own OBD answer.
+#   sweep: optional ranges of identifiers (service 22, read-only) to ask for live values, with
+#     why each range is on the list. Never on the airbags computer (the scanner refuses).
+#   sweep_share: the part of the sweep's time this computer gets (all together at most 1).
+#   gap_s: the shortest time between two requests to it (0.05 s or more; 0.1 for gateways).
+
+[[computer]]
+role = "engine"
+name = "engine computer"
+request = "learned"
+sweep_share = 0.6
+gap_s = 0.05
+sweep = [
+    { first = "F400", last = "F4FF", why = "standard OBD values under a second address (ISO 14229-1 Annex C)" },
+]
+
+[[computer]]
+role = "brakes"
+name = "ABS / stability"
+request = "7B0"
+reply = "7B8"
+sweep_share = 0.4
+gap_s = 0.05
+sweep = [
+    { first = "F100", last = "F1FF", why = "identification block (ISO 14229-1 Annex C)" },
+]
+
+[[computer]]
+role = "airbags"
+name = "airbags (SRS)"
+request = "7D2"
+reply = "7DA"

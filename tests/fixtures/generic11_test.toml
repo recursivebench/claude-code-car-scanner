@@ -1,0 +1,43 @@
+# A test-only profile for the simulated 11-bit car (simulator.CARS["generic11"]): it proves an
+# 11-bit profile works end to end. Its addresses match the simulator, not any real car.
+
+id = "generic11_test"
+name = "Simulated 11-bit car (tests only)"
+years = [2010, 2020]
+tested = "on the simulator only"
+notes = "Test fixture."
+sources = ["car_scanner/simulator.py"]
+
+[identifiers]
+F112 = "an extra identification identifier the simulated brake computer answers"
+
+[tire_light]
+computer = "brakes"
+how = "indirect, from the wheel speeds (invented for the test)"
+
+[tire_light.codes]
+C0077 = "a made-up note for the test"
+
+[[computer]]
+role = "engine"
+name = "engine computer"
+request = "learned"
+sweep_share = 0.6
+sweep = [
+    { first = "F400", last = "F40F", why = "standard values under a second address" },
+    { first = "2600", last = "261F", why = "a range the simulator answers in" },
+]
+
+[[computer]]
+role = "brakes"
+name = "ABS"
+request = "760"
+reply = "768"
+sweep_share = 0.4
+sweep = [{ first = "4000", last = "400F", why = "a range the simulator answers in" }]
+
+[[computer]]
+role = "airbags"
+name = "airbags"
+request = "737"
+reply = "73F"
