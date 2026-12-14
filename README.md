@@ -1,8 +1,8 @@
 ```
-Clone <repo URL> and follow its AGENTS.md to set up a read-only car scanner for me.
+Clone https://github.com/recursivebench/claude-code-car-scanner and follow its AGENTS.md to set up a read-only car scanner for me.
 ```
 
-Video: <video URL>
+Video: https://youtu.be/aQ_kuxj62go
 
 # A read-only car scanner for any OBD-II car, built with Claude Code
 
@@ -77,7 +77,7 @@ addressing, and takes each computer's address from its own reply. The Fit is the
 answers the standard questions only on 29-bit, and its engine computer replies as unit 0E, where
 most tools expect 10.
 
-**The loose-plug check.** In the video the first two runs at the car got no answer at all: the
+**The loose-plug check.** In the video the first runs on day two got no answer at all: the
 cable's plug was not fully seated. So the scanner looks first. If the adapter reads no battery
 voltage from the port, or hears the car's traffic while every question goes unanswered, the first
 thing it prints is: *the plug is probably not fully seated: push it in firmly and try again.*
